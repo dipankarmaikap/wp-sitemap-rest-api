@@ -1,146 +1,155 @@
-# WP Sitemap Rest API Plugin
+# WP Sitemap Rest API
 
-This plugin adds REST API end points for generating sitemap for your headless wordpress site.
+A WordPress plugin that adds REST API endpoints for building the sitemap of a headless WordPress site. It returns the URLs of your posts, pages, custom post types, categories, tags, custom taxonomies and authors, along with how many there are of each.
 
-> Using this plugin? I would love to see what you make with it. 😃 [@maikap_dipankar](https://twitter.com/maikap_dipankar)
+New to this? [Read the step-by-step guide for Next.js](https://dipankarmaikap.com/generating-sitemap-for-a-headless-wp-next-js-site/).
 
-## Quick Install
+## Installation
 
-- Clone or download the zip of this repository into your WordPress plugin directory & activate the **WP Sitemap Rest Api** plugin
+Requires WordPress 5.5 and PHP 7.4 or newer.
 
-## Find this useful?
+1. [Download the plugin as a zip](https://github.com/dipankarmaikap/wp-sitemap-rest-api/archive/refs/heads/main.zip).
+2. In WordPress, go to **Plugins → Add New → Upload Plugin** and upload the zip.
+3. Activate **WP Sitemap Rest Api**.
 
-<a href="https://www.buymeacoffee.com/dipankarmaikap" target="_blank"><img src="https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png" alt="Buy Me A Coffee" style="height: 40px !important;width: auto !important;" ></a>
+To check that it works, open `https://your-site.com/wp-json/sitemap/v1/totalpages` in your browser.
 
-## Usage
+## Endpoints
 
-This plugin adds 4 end points to wp rest api
+All endpoints are public, read-only `GET` requests under `/wp-json/sitemap/v1`.
 
-[Check out my blog post](https://dipankarmaikap.com/generating-sitemap-for-a-headless-wp-next-js-site/) on how you can use this plugin and nextjs to create dunamic sitemap.
+| Endpoint | Returns | Parameters |
+| --- | --- | --- |
+| [`/totalpages`](#totalpages) | Number of items of each type | None |
+| [`/posts`](#posts) | URLs of posts, pages or a custom post type | `postType`, `pageNo`, `perPage` |
+| [`/taxonomy`](#taxonomy) | URLs of categories, tags or a custom taxonomy | `taxonomyType`, `pageNo`, `perPage` |
+| [`/author`](#author) | URLs of authors | `pageNo`, `perPage` |
 
-### Get total number of posts, pages, authors, tags and categories.
+| Parameter | Default | Accepted values |
+| --- | --- | --- |
+| `postType` | `post` | `post`, `page` or any public custom post type |
+| `taxonomyType` | `category` | `category`, `tag` or any public custom taxonomy |
+| `pageNo` | `1` | 1 or higher |
+| `perPage` | `10` | 1 to 2000 |
 
-```javascript
+Invalid values return a `400` error. URLs are relative, so you can put your frontend domain in front of them.
 
-import axios from "axios";
-
-export default async function getTotalCounts() {
-  const res = await axios.get(
-    `${process.env.NEXT_PUBLIC_WORDPRESS_URL}/wp-json/sitemap/v1/totalpages`
-  );
-  return (await res?.data) ?? {};
-}
-
-```
-
-This will then give you a result as such:
+### `/totalpages`
 
 ```json
 {
-    "category": 1,
-    "tag": 0,
-    "post": 15,
-    "page": 1,
-    "user": 1,
-    "any_custom_post_type_you_have":0
+  "category": 4,
+  "tag": 12,
+  "user": 2,
+  "post": 150,
+  "page": 6,
+  "recipe": 30,
+  "recipe_type": 5
 }
 ```
-### Get author urls
-This gives you two option to add page no and how many items you want in one request.
 
-```javascript
+`recipe` and `recipe_type` are examples of a custom post type and a custom taxonomy. If the two share a name, the number is for the post type.
 
-import axios from "axios";
+### `/posts`
 
-export default async function getAuthorUrls() {
-    const res = await axios.get(
-      `${process.env.NEXT_PUBLIC_WORDPRESS_URL}/wp-json/sitemap/v1/author?pageNo=${page}&perPage=${sitemapPerPage}`
-    );
-    return (await res?.data) ?? [];
-}
+`/posts?postType=post&pageNo=1&perPage=100`
 
-
-```
-
-This will give you a result like below:
-
-```javascript
+```json
 [
   {
-    "url": '/author/dipankarmaikap',
-  },
-  {
-    "url": '/author/willsmith',
-  }
-]
-```
-### Get taxonomy urls
-This gives you two option to add page no and how many items you want in one request like the above + it gives you the option to add the taxonomy type (eg: category or tag)
-
-```javascript
-
-import axios from "axios";
-
-export default async function getTaxonomyUrls() {
-    const res = await axios.get(
-      `${process.env.NEXT_PUBLIC_WORDPRESS_URL}/wp-json/sitemap/v1/taxonomy?pageNo=${page}&taxonomyType=${type}&perPage=${sitemapPerPage}`
-    );
-    return (await res?.data) ?? [];
-}
-
-
-```
-
-This will give you a result like below:
-
-```javascript
-[
-  {
-    "url": '/category/news',
-  },
-  {
-    "url": '/category/australia',
+    "url": "/hello-world/",
+    "post_modified_date": "April 14, 2022",
+    "lastmod": "2022-04-14T09:30:00+00:00"
   }
 ]
 ```
 
-### Get post or page urls
-This gives you two option to add page no and how many items you want in one request like the above + it gives you the option to add the post type (eg: page or post)
+Use `lastmod` in your sitemap. `post_modified_date` is for display and follows the date format in your WordPress settings. Password-protected posts are left out.
 
-```javascript
+### `/taxonomy`
 
-import axios from "axios";
+`/taxonomy?taxonomyType=category&pageNo=1&perPage=100`
 
-export default async function getPostsUrls() {
-  const res = await axios.get(
-    `${process.env.NEXT_PUBLIC_WORDPRESS_URL}/wp-json/sitemap/v1/posts?pageNo=${page}&postType=${type}&perPage=${sitemapPerPage}`
-  );
-    return (await res?.data) ?? [];
-}
-
-
-```
-
-This will give you a result like below:
-
-```javascript
+```json
 [
-  {
-    "url": '/blog/hello-world',
-    "post_modified_date": "14 April 2022"
-  },
-  {
-    "url": '/blog/how-to-create-a-wp-plugin',
-    "post_modified_date": "14 April 2022"
-  }
+  { "url": "/category/news/" },
+  { "url": "/category/travel/" }
 ]
 ```
 
-## Contributions
+Terms with no posts are left out.
 
-Contributions are welcome :). This was a very quick build.
-Feel free to make a PR against this repo!
+### `/author`
 
-[Open an issue](https://github.com/dipankarmaikap/wp-sitemap-rest-api/issues)
+`/author?pageNo=1&perPage=100`
 
-[@maikap_dipankar](https://twitter.com/maikap_dipankar)
+```json
+[
+  { "url": "/author/jane/" }
+]
+```
+
+Only authors with published content are listed.
+
+## Example
+
+This gets every URL of one type, page by page:
+
+```javascript
+const API_URL = "https://your-site.com/wp-json/sitemap/v1";
+
+async function getSitemapData(endpoint, params = {}) {
+  const query = new URLSearchParams(params);
+  const res = await fetch(`${API_URL}/${endpoint}?${query}`);
+  if (!res.ok) {
+    throw new Error(`Sitemap request failed with status ${res.status}`);
+  }
+  return res.json();
+}
+
+async function getAllUrls(endpoint, params = {}) {
+  const perPage = 100;
+  const items = [];
+  for (let pageNo = 1; ; pageNo++) {
+    const page = await getSitemapData(endpoint, { ...params, pageNo, perPage });
+    items.push(...page);
+    if (page.length < perPage) return items;
+  }
+}
+
+const totals = await getSitemapData("totalpages");
+const posts = await getAllUrls("posts", { postType: "post" });
+const categories = await getAllUrls("taxonomy", { taxonomyType: "category" });
+const authors = await getAllUrls("author");
+```
+
+## Filters
+
+Use these in your theme or another plugin to change what the API returns:
+
+```php
+// Hide a post type.
+add_filter('wsra_post_types', fn ($types) => array_diff($types, ['landing_page']));
+
+// Hide a taxonomy.
+add_filter('wsra_taxonomies', fn ($taxonomies) => array_diff($taxonomies, ['recipe_type']));
+
+// Change the highest perPage allowed.
+add_filter('wsra_max_per_page', fn () => 5000);
+```
+
+## Contributing
+
+Found a bug or have an idea? [Open an issue](https://github.com/dipankarmaikap/wp-sitemap-rest-api/issues) or send a pull request.
+
+Thanks to [@eoanodea](https://github.com/eoanodea) for custom taxonomy support and [@ianowira](https://github.com/ianowira) for fixing the missing parameter warnings.
+
+## Support
+
+Using this plugin? I'd love to see what you build with it: [@maikap_dipankar](https://twitter.com/maikap_dipankar). If it saved you some time, you can buy me a coffee:
+
+<a href="https://www.buymeacoffee.com/dipankarmaikap"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="40"></a>
+
+## License
+
+See [LICENSE](LICENSE).
