@@ -3,129 +3,248 @@
 /**
  * Plugin Name: WP Sitemap Rest Api
  * Description: Generating rest api sitemap for your headless wordpress site.
- * Version: 0.1.3
+ * Version: 0.2.0
+ * Requires at least: 5.5
+ * Requires PHP: 7.4
  * Author:      Dipankar Maikap
  * Author URI:  https://dipankarmaikap.com/
  * License:     GPLv2 or later
  * License URI: http://www.gnu.org/licenses/gpl-2.0.html
- * 
+ *
  */
 
-function wsra_get_user_inputs()
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/**
+ * Post types the API may expose. Everything else is rejected, so internal
+ * types (form definitions, field groups, orders...) can't be listed.
+ *
+ * @return string[]
+ */
+function wsra_get_post_types()
 {
-    $pageNo = sprintf("%d", isset($_GET['pageNo']) ? $_GET['pageNo'] : 1);
-    $perPage = sprintf("%d", isset($_GET['perPage']) ? $_GET['perPage'] : 10);
-    $taxonomy = isset($_GET['taxonomyType']) ? $_GET['taxonomyType'] : '';
-    $postType = isset($_GET['postType']) ? $_GET['postType'] : '';
-    $paged = $pageNo ? $pageNo : 1;
-    $perPage = $perPage ? $perPage : 100;
-    $offset = ($paged - 1) * $perPage;
-    $args = array(
-        'number' => $perPage,
-        'offset' => $offset,
+    // Either flag is enough: headless sites often turn off publicly_queryable.
+    $post_types = array_merge(
+        get_post_types(array('exclude_from_search' => false)),
+        get_post_types(array('publicly_queryable' => true))
     );
-    $postArgs = array(
-        'posts_per_page' => $perPage,
-        'post_type' => strval($postType ? $postType : 'post'),
-        'paged' => $paged,
+    unset($post_types['attachment']);
+
+    return array_values(apply_filters('wsra_post_types', $post_types));
+}
+
+/**
+ * Taxonomies the API may expose.
+ *
+ * @return string[]
+ */
+function wsra_get_taxonomies()
+{
+    $taxonomies = array_merge(
+        get_taxonomies(array('public' => true)),
+        get_taxonomies(array('publicly_queryable' => true))
     );
+    unset($taxonomies['post_format']);
 
-    return [$args, $postArgs, $taxonomy];
+    return array_values(apply_filters('wsra_taxonomies', $taxonomies));
 }
 
-function wsra_generate_author_api()
+/**
+ * Query args shared by the posts endpoint and its total, so they always agree.
+ */
+function wsra_get_posts_args($post_type)
 {
-    [$args] = wsra_get_user_inputs();
-    $author_urls = array();
-    $authors =  get_users($args);
-    foreach ($authors as $author) {
-        $fullUrl = esc_url(get_author_posts_url($author->ID));
-        $url = str_replace(home_url(), '', $fullUrl);
-        $tempArray = [
-            'url' => $url,
-        ];
-        array_push($author_urls, $tempArray);
-    }
-    return array_merge($author_urls);
+    return array(
+        'post_type' => $post_type,
+        'post_status' => 'publish',
+        'has_password' => false,
+        // Otherwise sticky posts are added on top of page 1 and repeated later.
+        'ignore_sticky_posts' => true,
+        // The ID makes paging stable when posts share the same date.
+        'orderby' => array('date' => 'DESC', 'ID' => 'DESC'),
+    );
 }
-function wsra_generate_taxonomy_api()
-{
-    [$args,, $taxonomy] = wsra_get_user_inputs();
-    $taxonomy_urls = array();
-    $taxonomys = $taxonomy == 'tag' ? get_tags($args) : get_categories($args);
-    foreach ($taxonomys as $taxonomy) {
-        $fullUrl = esc_url(get_category_link($taxonomy->term_id));
-        $url = str_replace(home_url(), '', $fullUrl);
-        $tempArray = [
-            'url' => $url,
-        ];
-        array_push($taxonomy_urls, $tempArray);
-    }
-    return array_merge($taxonomy_urls);
-}
-function wsra_generate_posts_api()
-{
-    [, $postArgs] = wsra_get_user_inputs();
-    $postUrls = array();
-    $query = new WP_Query($postArgs);
 
-    while ($query->have_posts()) {
-        $query->the_post();
-        $uri = str_replace(home_url(), '', get_permalink());
-        $tempArray = [
-            'url' => $uri,
-            'post_modified_date' => get_the_modified_date(),
-        ];
-        array_push($postUrls, $tempArray);
-    }
-    wp_reset_postdata();
-    return array_merge($postUrls);
+/**
+ * Query args shared by the author endpoint and its total. Like the WordPress
+ * core sitemap, only users with published content are listed.
+ */
+function wsra_get_author_args()
+{
+    return array(
+        'has_published_posts' => array_values(array_diff(wsra_get_post_types(), array('page'))),
+    );
 }
+
+function wsra_get_relative_url($url)
+{
+    $home = home_url();
+
+    return strpos($url, $home) === 0 ? substr($url, strlen($home)) : $url;
+}
+
+function wsra_generate_author_api(WP_REST_Request $request)
+{
+    $authors = get_users(wsra_get_author_args() + array(
+        'number' => $request['perPage'],
+        'paged' => $request['pageNo'],
+    ));
+
+    return array_map(function ($author) {
+        return array('url' => wsra_get_relative_url(get_author_posts_url($author->ID)));
+    }, $authors);
+}
+
+function wsra_generate_taxonomy_api(WP_REST_Request $request)
+{
+    $taxonomy = $request['taxonomyType'] === 'tag' ? 'post_tag' : $request['taxonomyType'];
+    $terms = get_terms(array(
+        'taxonomy' => $taxonomy,
+        'number' => $request['perPage'],
+        'offset' => ($request['pageNo'] - 1) * $request['perPage'],
+    ));
+    if (is_wp_error($terms)) {
+        return $terms;
+    }
+
+    return array_map(function ($term) {
+        return array('url' => wsra_get_relative_url(get_term_link($term)));
+    }, $terms);
+}
+
+function wsra_generate_posts_api(WP_REST_Request $request)
+{
+    $query = new WP_Query(wsra_get_posts_args($request['postType']) + array(
+        'posts_per_page' => $request['perPage'],
+        'paged' => $request['pageNo'],
+        'no_found_rows' => true,
+    ));
+
+    return array_map(function ($post) {
+        return array(
+            'url' => wsra_get_relative_url(get_permalink($post)),
+            'post_modified_date' => get_the_modified_date('', $post),
+            'lastmod' => get_post_modified_time('c', true, $post),
+        );
+    }, $query->posts);
+}
+
+function wsra_count_terms($taxonomy)
+{
+    // Not wp_count_terms(): it skips empty parents that have non-empty
+    // children, while the taxonomy endpoint lists them.
+    $terms = get_terms(array('taxonomy' => $taxonomy, 'fields' => 'ids'));
+
+    return is_wp_error($terms) ? 0 : count($terms);
+}
+
 function wsra_generate_totalpages_api()
 {
-    $args = array(
-        'exclude_from_search' => false
+    $taxonomies = wsra_get_taxonomies();
+    $authors = new WP_User_Query(wsra_get_author_args() + array('number' => 1, 'fields' => 'ID'));
+
+    $totals = array(
+        'category' => in_array('category', $taxonomies, true) ? wsra_count_terms('category') : 0,
+        'tag' => in_array('post_tag', $taxonomies, true) ? wsra_count_terms('post_tag') : 0,
+        'user' => (int) $authors->get_total(),
     );
-    $argsTwo = array(
-        'publicly_queryable' => true
-    );
-    $post_types = get_post_types($args, 'names');
-    $post_typesTwo = get_post_types($argsTwo, 'names');
-    $post_types = array_merge($post_types, $post_typesTwo);
-    unset($post_types['attachment']);
-    $defaultArray = [
-        'category' => count(get_categories()),
-        'tag' => count(get_tags()),
-        'user' => (int)count_users()['total_users'],
-    ];
-    $tempValueHolder = array();
-    foreach ($post_types as $postType) {
-        $tempValueHolder[$postType] = (int)wp_count_posts($postType)->publish;
+    foreach (wsra_get_post_types() as $post_type) {
+        $query = new WP_Query(wsra_get_posts_args($post_type) + array(
+            'posts_per_page' => 1,
+            'fields' => 'ids',
+        ));
+        $totals[$post_type] = (int) $query->found_posts;
     }
-    return array_merge($defaultArray, $tempValueHolder);
+    foreach (array_diff($taxonomies, array('category', 'post_tag')) as $taxonomy) {
+        // A post type and a taxonomy can share a name; the post type keeps the key.
+        if (!isset($totals[$taxonomy])) {
+            $totals[$taxonomy] = wsra_count_terms($taxonomy);
+        }
+    }
+
+    return $totals;
 }
 
-add_action('rest_api_init', function () {
-    register_rest_route('sitemap/v1', '/posts', array(
-        'methods' => 'GET',
-        'callback' => 'wsra_generate_posts_api',
-    ));
-});
-add_action('rest_api_init', function () {
-    register_rest_route('sitemap/v1', '/taxonomy', array(
-        'methods' => 'GET',
-        'callback' => 'wsra_generate_taxonomy_api',
-    ));
-});
-add_action('rest_api_init', function () {
-    register_rest_route('sitemap/v1', '/author', array(
-        'methods' => 'GET',
-        'callback' => 'wsra_generate_author_api',
-    ));
-});
-add_action('rest_api_init', function () {
-    register_rest_route('sitemap/v1', '/totalpages', array(
-        'methods' => 'GET',
-        'callback' => 'wsra_generate_totalpages_api',
-    ));
-});
+/**
+ * An empty parameter (?pageNo=&taxonomyType=) means "use the default".
+ */
+function wsra_validate_arg($value, $request, $param)
+{
+    return $value === '' ? true : rest_validate_request_arg($value, $request, $param);
+}
+
+function wsra_sanitize_arg($value, $request, $param)
+{
+    if ($value === '') {
+        return $request->get_attributes()['args'][$param]['default'];
+    }
+
+    return rest_sanitize_request_arg($value, $request, $param);
+}
+
+function wsra_register_routes()
+{
+    $paging = array(
+        'pageNo' => array(
+            'type' => 'integer',
+            'default' => 1,
+            'minimum' => 1,
+        ),
+        'perPage' => array(
+            'type' => 'integer',
+            'default' => 10,
+            'minimum' => 1,
+            // Same limit as the WordPress core sitemap.
+            'maximum' => (int) apply_filters('wsra_max_per_page', 2000),
+        ),
+    );
+    $taxonomies = wsra_get_taxonomies();
+    if (in_array('post_tag', $taxonomies, true)) {
+        $taxonomies[] = 'tag';
+    }
+
+    $routes = array(
+        '/posts' => array(
+            'callback' => 'wsra_generate_posts_api',
+            'args' => $paging + array(
+                'postType' => array(
+                    'type' => 'string',
+                    'default' => 'post',
+                    'enum' => wsra_get_post_types(),
+                ),
+            ),
+        ),
+        '/taxonomy' => array(
+            'callback' => 'wsra_generate_taxonomy_api',
+            'args' => $paging + array(
+                'taxonomyType' => array(
+                    'type' => 'string',
+                    'default' => 'category',
+                    'enum' => $taxonomies,
+                ),
+            ),
+        ),
+        '/author' => array(
+            'callback' => 'wsra_generate_author_api',
+            'args' => $paging,
+        ),
+        '/totalpages' => array(
+            'callback' => 'wsra_generate_totalpages_api',
+            'args' => array(),
+        ),
+    );
+    foreach ($routes as $route => $options) {
+        foreach (array_keys($options['args']) as $arg) {
+            $options['args'][$arg]['validate_callback'] = 'wsra_validate_arg';
+            $options['args'][$arg]['sanitize_callback'] = 'wsra_sanitize_arg';
+        }
+        register_rest_route('sitemap/v1', $route, $options + array(
+            'methods' => 'GET',
+            // Intentionally public: only already-public URLs are returned.
+            'permission_callback' => '__return_true',
+        ));
+    }
+}
+add_action('rest_api_init', 'wsra_register_routes');
