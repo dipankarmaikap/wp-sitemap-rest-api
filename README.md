@@ -1,4 +1,4 @@
-# WP Sitemap Rest API
+# Headless Sitemap REST API
 
 A WordPress plugin that adds REST API endpoints for building the sitemap of a headless WordPress site. It returns the URLs of your posts, pages, custom post types, categories, tags, custom taxonomies and authors, along with how many there are of each.
 
@@ -10,7 +10,7 @@ Requires WordPress 5.5 and PHP 7.4 or newer.
 
 1. [Download the plugin as a zip](https://github.com/dipankarmaikap/wp-sitemap-rest-api/archive/refs/heads/main.zip).
 2. In WordPress, go to **Plugins → Add New → Upload Plugin** and upload the zip.
-3. Activate **WP Sitemap Rest Api**.
+3. Activate **Headless Sitemap REST API**.
 
 To check that it works, open `https://your-site.com/wp-json/sitemap/v1/totalpages` in your browser.
 

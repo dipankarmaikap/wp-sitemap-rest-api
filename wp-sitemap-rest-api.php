@@ -1,16 +1,17 @@
 <?php
 
 /**
- * Plugin Name: WP Sitemap Rest Api
- * Description: Generating rest api sitemap for your headless wordpress site.
- * Version: 0.2.0
+ * Plugin Name:       Headless Sitemap REST API
+ * Plugin URI:        https://github.com/dipankarmaikap/wp-sitemap-rest-api
+ * Description:       REST API endpoints that list your post, page, taxonomy and author URLs, for building the sitemap of a headless WordPress site.
+ * Version:           0.2.0
  * Requires at least: 5.5
- * Requires PHP: 7.4
- * Author:      Dipankar Maikap
- * Author URI:  https://dipankarmaikap.com/
- * License:     GPLv2 or later
- * License URI: http://www.gnu.org/licenses/gpl-2.0.html
- *
+ * Requires PHP:      7.4
+ * Author:            Dipankar Maikap
+ * Author URI:        https://dipankarmaikap.com/
+ * License:           GPLv2 or later
+ * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
+ * Text Domain:       headless-sitemap-rest-api
  */
 
 if (!defined('ABSPATH')) {
